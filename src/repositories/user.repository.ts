@@ -1,28 +1,20 @@
-import { UserModel, IUser } from "../models/user.model"
+import { prisma } from '../utils/prisma';
+import { User, Prisma } from '@prisma/client';
 
 export class UserRepository {
-  async create(data: Partial<IUser>): Promise<IUser> {
-    const user = new UserModel(data)
-    return user.save()
+  async create(data: Prisma.UserCreateInput): Promise<User> {
+    return prisma.user.create({ data });
   }
 
-  async delete(id: string): Promise<IUser | null> {
-    return UserModel.findByIdAndDelete(id)
+  async delete(id: number): Promise<User> {
+    return prisma.user.delete({ where: { id } });
   }
 
-  async update(id: string, data: Partial<IUser>): Promise<IUser | null> {
-    return UserModel.findByIdAndUpdate(id, data, { new: true })
+  async update(id: number, data: Prisma.UserUpdateInput): Promise<User> {
+    return prisma.user.update({ where: { id }, data });
   }
 
-  async findById(id: string): Promise<IUser | null> {
-    return UserModel.findById(id)
-  }
-
-  async findByEmail(email: string): Promise<IUser | null> {
-    return UserModel.findOne({ email })
-  }
-
-  async findAll(): Promise<IUser[]> {
-    return UserModel.find()
+  async findById(id: number): Promise<User | null> {
+    return prisma.user.findUnique({ where: { id } });
   }
 }

@@ -1,99 +1,65 @@
-import { UserRepository } from "../repositories/user.repository"
-import { IUser } from "../models/user.model"
-import { DateTime } from "luxon"
+import { UserRepository } from '../repositories/user.repository';
+import { User, Prisma } from '@prisma/client';
+import { DateTime } from 'luxon';
 
 export class UserService {
-  private userRepository: UserRepository
+  private userRepository: UserRepository;
 
   constructor() {
-    this.userRepository = new UserRepository()
+    this.userRepository = new UserRepository();
   }
 
-  async createUser(data: {
-    name: string
-    email: string
-    birthday: string
-    timezone: string
-  }): Promise<IUser> {
+  async createUser(data: { firstName: string; lastName: string; email: string; birthday: string; location: string }): Promise<User> {
     // Validate timezone
-    const dt = DateTime.local().setZone(data.timezone)
-    if (!dt.isValid) {
-      throw new Error(`Invalid timezone: ${data.timezone}`)
+    if (!DateTime.local().setZone(data.location).isValid) {
+      throw new Error(`Invalid timezone location: ${data.location}`);
     }
 
     // Convert birthday string to Date object
-    const birthdayDate = new Date(data.birthday)
+    const birthdayDate = new Date(data.birthday);
     if (isNaN(birthdayDate.getTime())) {
-      throw new Error("Invalid birthday date format")
-    }
-
-    // Check if email already exists
-    const existingUser = await this.userRepository.findByEmail(data.email)
-    if (existingUser) {
-      throw new Error("Email already exists")
+      throw new Error('Invalid birthday date format');
     }
 
     return this.userRepository.create({
-      name: data.name,
+      firstName: data.firstName,
+      lastName: data.lastName,
       email: data.email,
       birthday: birthdayDate,
-      timezone: data.timezone,
-    })
+      location: data.location,
+    });
   }
 
-  async getUser(id: string): Promise<IUser | null> {
-    const user = await this.userRepository.findById(id)
-    if (!user) throw new Error("User not found")
-    return user
+  async deleteUser(id: number): Promise<User> {
+    const user = await this.userRepository.findById(id);
+    if (!user) throw new Error('User not found');
+    return this.userRepository.delete(id);
   }
 
-  async deleteUser(id: string): Promise<IUser> {
-    const user = await this.userRepository.findById(id)
-    if (!user) throw new Error("User not found")
-    const deletedUser = await this.userRepository.delete(id)
-    if (!deletedUser) throw new Error("Failed to delete user")
-    return deletedUser
-  }
+  async updateUser(id: number, data: Partial<{ firstName: string; lastName: string; email: string; birthday: string; location: string }>): Promise<User> {
+    const user = await this.userRepository.findById(id);
+    if (!user) throw new Error('User not found');
 
-  async updateUser(
-    id: string,
-    data: Partial<{
-      name: string
-      email: string
-      birthday: string
-      timezone: string
-    }>,
-  ): Promise<IUser> {
-    const user = await this.userRepository.findById(id)
-    if (!user) throw new Error("User not found")
-
-    const updateData: Partial<IUser> = {}
-    if (data.name) updateData.name = data.name
-    if (data.email) {
-      const existingUser = await this.userRepository.findByEmail(data.email)
-      if (existingUser && existingUser._id.toString() !== id) {
-        throw new Error("Email already exists")
+    const updateData: Prisma.UserUpdateInput = {};
+    if (data.firstName) updateData.firstName = data.firstName;
+    if (data.lastName) updateData.lastName = data.lastName;
+    if (data.email) updateData.email = data.email;
+    
+    if (data.location) {
+      if (!DateTime.local().setZone(data.location).isValid) {
+        throw new Error(`Invalid timezone location: ${data.location}`);
       }
-      updateData.email = data.email
-    }
-
-    if (data.timezone) {
-      if (!DateTime.local().setZone(data.timezone).isValid) {
-        throw new Error(`Invalid timezone: ${data.timezone}`)
-      }
-      updateData.timezone = data.timezone
+      updateData.location = data.location;
     }
 
     if (data.birthday) {
-      const birthdayDate = new Date(data.birthday)
+      const birthdayDate = new Date(data.birthday);
       if (isNaN(birthdayDate.getTime())) {
-        throw new Error("Invalid birthday date format")
+        throw new Error('Invalid birthday date format');
       }
-      updateData.birthday = birthdayDate
+      updateData.birthday = birthdayDate;
     }
 
-    const updatedUser = await this.userRepository.update(id, updateData)
-    if (!updatedUser) throw new Error("Failed to update user")
-    return updatedUser
+    return this.userRepository.update(id, updateData);
   }
 }

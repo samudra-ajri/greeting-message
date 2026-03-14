@@ -1,45 +1,57 @@
-import { UserModel } from "../models/user.model"
-import { TimezoneUtil } from "../utils/timezone.util"
+import { prisma } from '../utils/prisma';
+import { addGreetingJob } from '../queue/messageQueue';
+import { TimezoneUtil } from '../utils/timezone.util';
+import { MessageStatus, MessageType } from '../constants/message.constants';
 
 export class CronService {
   async processBirthdaysAndSchedules() {
-    console.log(`Running cron job at UTC: ${new Date().toISOString()}`)
+    console.log(`Running cron job at UTC: ${new Date().toISOString()}`);
 
-    try {
-      // Get all distinct timezones from our users
-      const uniqueTimezones = await UserModel.distinct("timezone")
-      const now = new Date()
+    // Get all distinct timezones from our users
+    const uniqueLocations = await prisma.user.findMany({
+      select: { location: true },
+      distinct: ['location'],
+    });
 
-      for (const timezone of uniqueTimezones) {
-        try {
-          const { shouldSend, currentMonth, currentDay } =
-            TimezoneUtil.isTimeToSendBirthdayMessage(timezone, now)
+    const now = new Date();
 
-          if (shouldSend) {
-            // Find users in this timezone whose birthday month and day match today
-            const users = await UserModel.find({ timezone })
+    for (const { location } of uniqueLocations) {
+      try {
+        const { shouldSend, currentMonth, currentDay, currentYear } = TimezoneUtil.isTimeToSendBirthdayMessage(location, now);
 
-            const usersToGreet = users.filter((user) => {
-              const birthdayDate = new Date(user.birthday)
-              return (
-                birthdayDate.getUTCMonth() + 1 === currentMonth &&
-                birthdayDate.getUTCDate() === currentDay
-              )
-            })
+        if (shouldSend) {
+          const usersToGreet = await prisma.$queryRaw<any[]>`
+            SELECT u.id, u."firstName", u."lastName", u.email
+            FROM "User" u
+            LEFT JOIN "OutboxMessage" o 
+              ON u.id = o."userId" 
+              AND o."eventYear" = ${currentYear} 
+              AND o."eventType" = ${MessageType.BIRTHDAY}
+              AND o.status = ${MessageStatus.SENT}
+            WHERE u.location = ${location}
+              AND EXTRACT(MONTH FROM u.birthday) = ${currentMonth}
+              AND EXTRACT(DAY FROM u.birthday) = ${currentDay}
+              AND o.id IS NULL
+          `;
 
-            for (const user of usersToGreet) {
-              const message = `Hey, ${user.name} it's your birthday`
-              console.log(
-                `[EMAIL SIMULATION] To: ${user.email} | Subject: Happy Birthday! | Body: ${message}`,
-              )
-            }
+          for (const user of usersToGreet) {
+            const fullName = `${user.firstName} ${user.lastName}`;
+            const message = `Hey, ${fullName} it's your birthday`;
+            
+            await addGreetingJob({
+              userId: user.id,
+              eventYear: currentYear,
+              eventType: MessageType.BIRTHDAY,
+              emailData: { 
+                message,
+                email: user.email 
+              }
+            });
           }
-        } catch (error: any) {
-          console.warn(`Error processing timezone ${timezone}:`, error.message)
         }
+      } catch (error: any) {
+        console.warn(`Error processing location ${location}:`, error.message);
       }
-    } catch (error: any) {
-      console.error("Error fetching timezones:", error.message)
     }
   }
 }

@@ -1,0 +1,34 @@
+version: '3.8'
+
+services:
+  mongodb:
+    image: mongo:latest
+    container_name: mongodb
+    ports:
+      - '27017:27017'
+    volumes:
+      - mongo-data:/data/db
+
+  api:
+    build: .
+    container_name: api-server
+    ports:
+      - '3000:3000'
+    environment:
+      - MONGODB_URI=mongodb://mongodb:27017/birthday-app
+      - PORT=3000
+    depends_on:
+      - mongodb
+    command: npm run start:api
+
+  worker:
+    build: .
+    container_name: cron-worker
+    environment:
+      - MONGODB_URI=mongodb://mongodb:27017/birthday-app
+    depends_on:
+      - mongodb
+    command: npm run start:scheduler
+
+volumes:
+  mongo-data:
